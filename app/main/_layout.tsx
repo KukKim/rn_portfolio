@@ -1,5 +1,5 @@
 import { useTranslation } from "@/src/shared/hooks/translation";
-import { NativeTabs } from "expo-router/unstable-native-tabs";
+import { NativeTabs } from "expo-router/native-tabs";
 
 export default function TabLayout() {
   const { t } = useTranslation();

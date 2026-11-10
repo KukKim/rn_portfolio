@@ -1,5 +1,10 @@
-import { requestSignin, requestSignup } from "@/src/features/auth";
+import {
+  requestSignin,
+  requestSignup,
+  requestSocialSignin,
+} from "@/src/features/auth";
 import { addErrorLog } from "@/src/features/logging";
+import { ApiError } from "@/src/features/network";
 import { useAppDispatch } from "@/src/shared/hooks/redux";
 import { useTranslation } from "@/src/shared/hooks/translation";
 import { updateUserInfo } from "@/src/store/userInfoSlice";
@@ -9,7 +14,7 @@ import {
   SocialLoginButton,
   TextButton,
 } from "@kukkim/react-native-ui";
-import * as AppleAuthentication from "expo-apple-authentication";
+import * as AppleAuthentication from "expo-apple-authentication"; // Only for iOS
 import { makeRedirectUri, useAuthRequest } from "expo-auth-session";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
@@ -88,7 +93,7 @@ export default function LoginModal() {
   const [request, response, promptAsync] = useAuthRequest(
     {
       clientId: process.env.EXPO_PUBLIC_GITHUB_CLIENT_ID,
-      scopes: ["identity"],
+      scopes: ["user:email"],
       redirectUri: makeRedirectUri({
         scheme: "rnportfolio",
         path: "auth/github",
@@ -99,7 +104,31 @@ export default function LoginModal() {
 
   const handleSocialLogin = async (provider: string) => {
     if (provider === "github") {
-      promptAsync();
+      let response = await promptAsync();
+      console.log("GitHub login response:", response);
+      if (response?.type === "success") {
+        const { code } = response.params;
+        // You can now send this code to your backend to exchange for an access token
+        requestSocialSignin({
+          provider: "github",
+          code: code, // This is the authorization code, not the access token
+          codeVerifier: request?.codeVerifier, // You might need to implement PKCE to get a code verifier
+        })
+          .then((r) => {
+            if (r?.success) {
+              // router.dismiss();
+              dispatch(updateUserInfo(r.data));
+            }
+          })
+          .catch((error) => {
+            if (error instanceof ApiError) {
+              Alert.alert("GitHub Login Failed", error.message);
+            } else {
+              Alert.alert("GitHub Login Failed", "Try again later.");
+            }
+            Alert.alert("Login Failed", "Something wrong");
+          });
+      }
     } else if (provider === "google") {
       await GoogleOneTapSignIn.checkPlayServices();
 
@@ -199,7 +228,7 @@ export default function LoginModal() {
         provider="google"
         onPress={() => handleSocialLogin("google")}
       />
-      <SocialLoginButton provider="naver" />
+      {/* <SocialLoginButton provider="naver" /> */}
       <SocialLoginButton
         provider="github"
         onPress={() => handleSocialLogin("github")}

@@ -1,9 +1,11 @@
 import { Platform } from "react-native";
-import { apiRequest } from "../features/network";
+import { apiRequest, type ApiResponse } from "../features/network";
 import type {
+  Auth,
   RequestCheckToken,
   RequestSignIn,
   RequestSignUp,
+  RequestSocialSignIn,
 } from "../shared/types/auth";
 import { addLog } from "./logging";
 
@@ -96,19 +98,14 @@ export const requestUpdateUserInfo = <TResponse>(
   });
 };
 
-export const requestSocialSignin = <TResponse>(
-  signinData: RequestSignIn,
-): Promise<TResponse> => {
+export function requestSocialSignin(
+  data: RequestSocialSignIn,
+): Promise<ApiResponse<Auth>> {
   addLog({
-    title: "Social Signin Attempt",
+    title: "Signin Attempt",
   });
-
-  const params = new URLSearchParams({
-    email: signinData.email,
-    password: signinData.password,
+  return apiRequest<ApiResponse<Auth>, RequestSocialSignIn>("/social-signin", {
+    method: "POST",
+    body: data,
   });
-
-  return apiRequest<TResponse>(`/signin?${params.toString()}`, {
-    method: "GET",
-  });
-};
+}

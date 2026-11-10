@@ -10,13 +10,19 @@ export interface RequestSignIn {
   password: string;
 }
 
+export interface RequestSocialSignIn {
+  provider: "github" | "google" | "facebook";
+  code: string;
+  codeVerifier?: string; // Optional field for PKCE
+}
+
 export interface RequestCheckToken {
   token: string;
 }
 
 export interface Auth {
   id: string;
-  accountType?: "GUEST" | "EMAIL";
+  accountType?: "GUEST" | "EMAIL" | "SOCIAL";
   email?: string;
   name?: string;
   imgUri?: string;
