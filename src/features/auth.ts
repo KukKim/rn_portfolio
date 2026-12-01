@@ -109,3 +109,10 @@ export function requestSocialSignin(
     body: data,
   });
 }
+
+export function requestFacebookChallenge() {
+  return apiRequest<ApiResponse<{ challengeId: string; nonce: string }>>(
+    "/facebook/challenge",
+    { method: "POST" },
+  );
+}

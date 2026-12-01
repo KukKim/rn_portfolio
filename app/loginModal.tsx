@@ -1,4 +1,5 @@
 import {
+  requestFacebookChallenge,
   requestSignin,
   requestSignup,
   requestSocialSignin,
@@ -15,12 +16,20 @@ import {
   TextButton,
 } from "@kukkim/react-native-ui";
 import * as AppleAuthentication from "expo-apple-authentication"; // Only for iOS
-import { makeRedirectUri, useAuthRequest } from "expo-auth-session";
+import {
+  makeRedirectUri,
+  ResponseType,
+  useAuthRequest,
+} from "expo-auth-session";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Alert, Platform, View } from "react-native";
-import { LoginManager } from "react-native-fbsdk-next";
+import {
+  AccessToken,
+  AuthenticationToken,
+  LoginManager,
+} from "react-native-fbsdk-next";
 import {
   GoogleOneTapSignIn,
   isNoSavedCredentialFoundResponse,
@@ -34,11 +43,58 @@ WebBrowser.maybeCompleteAuthSession();
 const discovery = {
   authorizationEndpoint: "https://github.com/login/oauth/authorize",
   tokenEndpoint: "https://github.com/login/oauth/access_token",
-  revocationEndpoint:
-    "https://github.com/settings/connections/applications/" +
-    process.env.EXPO_PUBLIC_GITHUB_CLIENT_ID,
 };
+const githubRedirectUri = makeRedirectUri({
+  scheme: "rnportfolio",
+  path: "auth/github",
+});
 
+async function getFacebookAndroidCredential() {
+  const result = await LoginManager.logInWithPermissions(["public_profile"]);
+  if (result.isCancelled) return null;
+
+  const credential = await AccessToken.getCurrentAccessToken();
+
+  if (!credential?.accessToken) {
+    throw new Error("Facebook 액세스 토큰을 받지 못했습니다.");
+  }
+
+  return { accessToken: credential.accessToken };
+}
+async function getFacebookIosCredential() {
+  const challenge = await requestFacebookChallenge();
+
+  if (
+    !challenge.success ||
+    !challenge.data?.challengeId ||
+    !challenge.data.nonce
+  ) {
+    throw new Error("Facebook 로그인을 준비하지 못했습니다.");
+  }
+
+  const { challengeId, nonce } = challenge.data;
+
+  const result = await LoginManager.logInWithPermissions(
+    ["public_profile"],
+    "limited",
+    nonce,
+  );
+
+  if (result.isCancelled) return null;
+
+  const credential = await AuthenticationToken.getAuthenticationTokenIOS();
+
+  if (!credential?.authenticationToken) {
+    throw new Error("Facebook 인증 토큰을 받지 못했습니다.");
+  }
+
+  return {
+    challengeId,
+    authenticationToken: credential.authenticationToken,
+  };
+}
+
+// TODO : Apple developer 결제 이후에 IOS 테스트 필요.
 export default function LoginModal() {
   const { t } = useTranslation();
   const router = useRouter();
@@ -50,7 +106,6 @@ export default function LoginModal() {
     requestSignin({ email, password })
       .then((response) => {
         if (response?.success) {
-          // router.dismiss();
           dispatch(
             updateUserInfo({
               ...response.data,
@@ -69,7 +124,6 @@ export default function LoginModal() {
       accountType: "GUEST",
     }).then((response) => {
       if (response?.success) {
-        // router.dismiss();
         dispatch(updateUserInfo(response.data));
       } else {
         if (response?.status === 500) {
@@ -90,73 +144,130 @@ export default function LoginModal() {
     router.push("/signUpModal");
   };
 
-  const [request, response, promptAsync] = useAuthRequest(
+  const [request, , promptAsync] = useAuthRequest(
     {
-      clientId: process.env.EXPO_PUBLIC_GITHUB_CLIENT_ID,
+      clientId: process.env.EXPO_PUBLIC_GITHUB_CLIENT_ID ?? "",
       scopes: ["user:email"],
-      redirectUri: makeRedirectUri({
-        scheme: "rnportfolio",
-        path: "auth/github",
-      }),
+      redirectUri: githubRedirectUri,
+      responseType: ResponseType.Code,
     },
     discovery,
   );
 
-  const handleSocialLogin = async (provider: string) => {
-    if (provider === "github") {
-      let response = await promptAsync();
-      console.log("GitHub login response:", response);
-      if (response?.type === "success") {
-        const { code } = response.params;
-        // You can now send this code to your backend to exchange for an access token
-        requestSocialSignin({
-          provider: "github",
-          code: code, // This is the authorization code, not the access token
-          codeVerifier: request?.codeVerifier, // You might need to implement PKCE to get a code verifier
+  const githubLogin = async () => {
+    const gihubCodeVerifier = request?.codeVerifier;
+    if (!(gihubCodeVerifier && process.env.EXPO_PUBLIC_GITHUB_CLIENT_ID)) {
+      Alert.alert("로그인 준비 중", "잠시 후 다시 시도해주세요.");
+      return;
+    }
+
+    let response = await promptAsync();
+
+    const code = response.params?.code;
+    const type = response.type;
+    if (type === "success") {
+      requestSocialSignin({
+        provider: "github",
+        code: code,
+        codeVerifier: gihubCodeVerifier,
+      })
+        .then((r) => {
+          if (r?.success) {
+            dispatch(updateUserInfo(r.data));
+          }
         })
-          .then((r) => {
-            if (r?.success) {
-              // router.dismiss();
-              dispatch(updateUserInfo(r.data));
-            }
-          })
-          .catch((error) => {
-            if (error instanceof ApiError) {
-              Alert.alert("GitHub Login Failed", error.message);
-            } else {
-              Alert.alert("GitHub Login Failed", "Try again later.");
-            }
-            Alert.alert("Login Failed", "Something wrong");
-          });
-      }
-    } else if (provider === "google") {
-      await GoogleOneTapSignIn.checkPlayServices();
-
-      let response = await GoogleOneTapSignIn.signIn();
-
-      if (isNoSavedCredentialFoundResponse(response)) {
-        response = await GoogleOneTapSignIn.createAccount();
-      }
-      if (isNoSavedCredentialFoundResponse(response)) {
-        response = await GoogleOneTapSignIn.presentExplicitSignIn();
-      }
-
-      if (isSuccessResponse(response)) {
-        const { user, idToken } = response.data;
-        // Send idToken to your backend for verification
-        console.log(user.email, idToken);
-      }
-    } else {
-      console.log("Provider login attempt for:", provider);
+        .catch((error) => {
+          if (error instanceof ApiError) {
+            Alert.alert("GitHub Login Failed", error.message);
+          } else {
+            Alert.alert("GitHub Login Failed", "Try again later.");
+          }
+        });
+    } else if (type === "cancel" || type === "dismiss") {
+      return;
     }
   };
 
-  useEffect(() => {
-    if (response?.type === "success") {
-      const { code } = response.params;
-      console.log("response:", response);
+  const facebookLogin = async () => {
+    try {
+      let response: Awaited<ReturnType<typeof requestSocialSignin>>;
+
+      if (Platform.OS === "ios") {
+        const credential = await getFacebookIosCredential();
+        if (!credential) return;
+
+        response = await requestSocialSignin({
+          provider: "facebook",
+          tokenType: "limited",
+          challengeId: credential.challengeId,
+          authenticationToken: credential.authenticationToken,
+        });
+      } else {
+        const credential = await getFacebookAndroidCredential();
+        if (!credential) return;
+
+        response = await requestSocialSignin({
+          provider: "facebook",
+          tokenType: "access",
+          accessToken: credential.accessToken,
+        });
+      }
+
+      const user = response.data;
+      if (!response.success || !user?.token) {
+        throw new Error("서비스 로그인 세션을 받지 못했습니다.");
+      }
+
+      dispatch(
+        updateUserInfo({
+          ...user,
+          id: String(user.id),
+          name: user.name ?? undefined,
+          email: user.email ?? undefined,
+          imgUri: user.imgUri ?? undefined,
+        }),
+      );
+
+      router.dismiss();
+    } catch (error) {
+      Alert.alert(
+        "Facebook 로그인 실패",
+        error instanceof Error ? error.message : "다시 시도해주세요.",
+      );
     }
-  }, [response]);
+  };
+
+  const handleSocialLogin = async (provider: string) => {
+    try {
+      if (provider === "github") {
+        await githubLogin();
+      } else if (provider === "facebook") {
+        await facebookLogin();
+      } else if (provider === "google") {
+        await GoogleOneTapSignIn.checkPlayServices();
+
+        let response = await GoogleOneTapSignIn.signIn();
+
+        if (isNoSavedCredentialFoundResponse(response)) {
+          response = await GoogleOneTapSignIn.createAccount();
+        }
+        if (isNoSavedCredentialFoundResponse(response)) {
+          response = await GoogleOneTapSignIn.presentExplicitSignIn();
+        }
+
+        if (isSuccessResponse(response)) {
+          const { user, idToken } = response.data;
+          // Send idToken to your backend for verification
+          console.log(user.email, idToken);
+        }
+      } else {
+        console.log("Provider login attempt for:", provider);
+      }
+    } catch (error) {
+      console.error("Error during social login:", error);
+      Alert.alert("Login Failed", "An error occurred during social login.");
+    }
+  };
 
   return (
     <View className="flex-1">
@@ -194,7 +305,6 @@ export default function LoginModal() {
               });
               // signed in
             } catch (e) {
-              console.log("Apple sign-in error:", e);
               if (e.code === "ERR_REQUEST_CANCELED") {
                 // handle that the user canceled the sign-in flow
               } else {
@@ -207,21 +317,7 @@ export default function LoginModal() {
       <SocialLoginButton
         provider="facebook"
         onPress={() => {
-          LoginManager.logInWithPermissions(["public_profile"]).then(
-            function (result) {
-              if (result.isCancelled) {
-                console.log("Login cancelled");
-              } else {
-                console.log(
-                  "Login success with permissions: " +
-                    result.grantedPermissions.toString(),
-                );
-              }
-            },
-            function (error) {
-              console.log("Login fail with error: " + error);
-            },
-          );
+          handleSocialLogin("facebook");
         }}
       />
       <SocialLoginButton

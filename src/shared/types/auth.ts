@@ -12,8 +12,14 @@ export interface RequestSignIn {
 
 export interface RequestSocialSignIn {
   provider: "github" | "google" | "facebook";
-  code: string;
+  code?: string;
   codeVerifier?: string; // Optional field for PKCE
+
+  tokenType?: "limited" | "access";
+  accessToken?: string;
+  authenticationToken?: string;
+  nonce?: string;
+  challengeId?: string;
 }
 
 export interface RequestCheckToken {
