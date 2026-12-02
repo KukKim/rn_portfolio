@@ -237,6 +237,68 @@ export default function LoginModal() {
     }
   };
 
+  const googleLogin = async () => {
+    try {
+      if (Platform.OS === "android") {
+        await GoogleOneTapSignIn.checkPlayServices();
+      }
+
+      let result = await GoogleOneTapSignIn.signIn();
+
+      if (isNoSavedCredentialFoundResponse(result)) {
+        result = await GoogleOneTapSignIn.createAccount();
+      }
+
+      if (isNoSavedCredentialFoundResponse(result)) {
+        result = await GoogleOneTapSignIn.presentExplicitSignIn();
+      }
+
+      if (isNoSavedCredentialFoundResponse(result)) {
+        Alert.alert(
+          "Google 로그인 실패",
+          "선택할 Google 계정을 찾지 못했습니다.",
+        );
+        return;
+      }
+
+      if (!isSuccessResponse(result)) return;
+
+      const { idToken } = result.data;
+      if (!idToken) {
+        Alert.alert("Google 로그인 실패", "Google ID Token을 받지 못했습니다.");
+        return;
+      }
+
+      const response = await requestSocialSignin({
+        provider: "google",
+        idToken,
+      });
+
+      const user = response.data;
+      if (!response.success || !user?.token) {
+        Alert.alert("Google 로그인 실패", "앱 로그인 세션을 받지 못했습니다.");
+        return;
+      }
+
+      dispatch(
+        updateUserInfo({
+          ...user,
+          id: String(user.id),
+          name: user.name ?? undefined,
+          email: user.email ?? undefined,
+          imgUri: user.imgUri ?? undefined,
+        }),
+      );
+
+      router.dismiss();
+    } catch (error) {
+      Alert.alert(
+        "Google 로그인 실패",
+        error instanceof ApiError ? error.message : "다시 시도해주세요.",
+      );
+    }
+  };
+
   const handleSocialLogin = async (provider: string) => {
     try {
       if (provider === "github") {
@@ -244,22 +306,7 @@ export default function LoginModal() {
       } else if (provider === "facebook") {
         await facebookLogin();
       } else if (provider === "google") {
-        await GoogleOneTapSignIn.checkPlayServices();
-
-        let response = await GoogleOneTapSignIn.signIn();
-
-        if (isNoSavedCredentialFoundResponse(response)) {
-          response = await GoogleOneTapSignIn.createAccount();
-        }
-        if (isNoSavedCredentialFoundResponse(response)) {
-          response = await GoogleOneTapSignIn.presentExplicitSignIn();
-        }
-
-        if (isSuccessResponse(response)) {
-          const { user, idToken } = response.data;
-          // Send idToken to your backend for verification
-          console.log(user.email, idToken);
-        }
+        await googleLogin();
       } else {
         console.log("Provider login attempt for:", provider);
       }

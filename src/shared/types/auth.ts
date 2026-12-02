@@ -15,6 +15,8 @@ export interface RequestSocialSignIn {
   code?: string;
   codeVerifier?: string; // Optional field for PKCE
 
+  idToken?: string;
+
   tokenType?: "limited" | "access";
   accessToken?: string;
   authenticationToken?: string;
