@@ -75,7 +75,7 @@ export async function apiRequest<TResponse, TBody = undefined>(
 
     return data as TResponse;
   } catch (error) {
-    addErrorLog(error);
+    addErrorLog(error instanceof Error ? error : new Error(String(error)));
     throw error;
   }
 }

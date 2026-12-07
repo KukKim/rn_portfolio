@@ -1,8 +1,18 @@
+import { ToastMessage } from "./toast";
+
 export interface RequestSignUp {
   email?: string;
   name?: string;
   password?: string;
   accountType: "EMAIL" | "GUEST";
+}
+
+export interface GuestSignupData {
+  id: number;
+  token: string;
+  name?: string | null;
+  email?: string | null;
+  imgUri?: string | null;
 }
 
 export interface RequestSignIn {
@@ -11,7 +21,7 @@ export interface RequestSignIn {
 }
 
 export interface RequestSocialSignIn {
-  provider: "github" | "google" | "facebook";
+  provider: "github" | "google" | "facebook" | "apple";
   code?: string;
   codeVerifier?: string; // Optional field for PKCE
 
@@ -22,6 +32,16 @@ export interface RequestSocialSignIn {
   authenticationToken?: string;
   nonce?: string;
   challengeId?: string;
+
+  identityToken?: string;
+}
+
+export interface RequestChallenge {
+  provider: "facebook" | "apple";
+}
+export interface ChallengeResponse {
+  challengeId: string;
+  nonce: string;
 }
 
 export interface RequestCheckToken {
@@ -38,4 +58,10 @@ export interface Auth {
   token?: string;
   loginDate?: Date;
   photoUri?: string;
+}
+
+export interface SignInResponse {
+  success: boolean;
+  data?: Auth;
+  message?: ToastMessage;
 }
